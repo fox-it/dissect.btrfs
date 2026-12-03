@@ -278,3 +278,23 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "timestamp"),
+    [
+        ("m_neg1", datetime.datetime(1969, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc)),
+        ("m_1960", datetime.datetime(1960, 1, 1, tzinfo=datetime.timezone.utc)),
+        ("m_1901", datetime.datetime(1901, 12, 13, 20, 45, 52, tzinfo=datetime.timezone.utc)),
+        ("m_2038", datetime.datetime(2038, 1, 19, 3, 14, 8, tzinfo=datetime.timezone.utc)),
+        ("m_2242", datetime.datetime(2242, 3, 16, 12, 56, 32, tzinfo=datetime.timezone.utc)),
+    ],
+)
+def test_btrfs_timestamps(btrfs_lookup: BinaryIO, name: str, timestamp: datetime.datetime) -> None:
+    fs = Btrfs(btrfs_lookup)
+    entry = fs.get(f"times/{name}")
+
+    # The seconds are signed, timestamps before 1970 are negative
+    ns = int(timestamp.timestamp()) * 1_000_000_000
+    assert entry.mtime_ns == entry.atime_ns == entry.ctime_ns == ns
+    assert entry.mtime == entry.atime == entry.ctime == timestamp
