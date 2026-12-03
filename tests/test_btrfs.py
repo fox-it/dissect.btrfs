@@ -7,6 +7,7 @@ from typing import BinaryIO
 import pytest
 from dissect.util.stream import BufferedStream
 
+from dissect.btrfs import stream
 from dissect.btrfs.btrfs import Btrfs
 from dissect.btrfs.c_btrfs import c_btrfs
 from dissect.btrfs.exceptions import Error
@@ -278,3 +279,34 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+@pytest.mark.parametrize(
+    ("path", "extents", "compression"),
+    [
+        ("zlib.txt", 160, c_btrfs.BTRFS_COMPRESS_ZLIB),
+        ("lzo.txt", 120, c_btrfs.BTRFS_COMPRESS_LZO),
+        ("zstd.txt", 160, c_btrfs.BTRFS_COMPRESS_ZSTD),
+    ],
+)
+def test_btrfs_compression_small_reads(
+    btrfs_compression: BinaryIO, monkeypatch: pytest.MonkeyPatch, path: str, extents: int, compression: int
+) -> None:
+    fs = Btrfs(btrfs_compression)
+    expected = fs.get(path).open().read()
+    fh = fs.get(path).open()
+    assert len([extent for extent in fh.extents if extent.compression == compression]) == extents
+
+    decode_extent = stream.decode_extent
+    calls = []
+
+    def counting_decode_extent(*args, **kwargs) -> bytes:
+        calls.append(args[1])
+        return decode_extent(*args, **kwargs)
+
+    monkeypatch.setattr(stream, "decode_extent", counting_decode_extent)
+
+    # Reading in 4 KiB steps decompresses each extent once
+    data = b"".join(iter(lambda: fh.read(4096), b""))
+    assert data == expected
+    assert len(calls) == extents
