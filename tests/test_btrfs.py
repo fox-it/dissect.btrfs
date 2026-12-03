@@ -278,3 +278,26 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+def test_btrfs_hardlink_paths(btrfs_lookup: BinaryIO) -> None:
+    fs = Btrfs(btrfs_lookup)
+
+    # Three names in one directory share an INODE_REF item, the fourth is in another directory
+    entry = fs.get("hl/a/orig")
+    assert entry.path == "hl/a/orig"
+    assert sorted(entry.paths()) == ["hl/a/orig", "hl/a/same_dir_1", "hl/a/same_dir_2", "hl/b/other_dir"]
+    assert sorted(entry.paths(full=True)) == [
+        "@/hl/a/orig",
+        "@/hl/a/same_dir_1",
+        "@/hl/a/same_dir_2",
+        "@/hl/b/other_dir",
+    ]
+    assert fs.get("hl/b/other_dir").inum == entry.inum
+
+    # 401 long names in one directory, most of them in INODE_EXTREF items
+    entry = fs.get("hl/many/base")
+    paths = list(entry.paths())
+    assert entry.path == "hl/many/base"
+    assert sorted(paths) == ["hl/many/base"] + [f"hl/many/link_{i:04d}_{'x' * 150}" for i in range(400)]
+    assert entry.inode.nlink == len(paths)

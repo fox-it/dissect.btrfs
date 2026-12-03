@@ -483,24 +483,39 @@ class INode:
             full: Whether to fully resolve the path up to the root of the filesystem tree.
         """
         root = self.subvolume.path if full else ""
-        for item, data in self.subvolume.tree.cursor().iter(
-            self.inum, c_btrfs.BTRFS_INODE_REF_KEY, 0, ignore_offset=True
-        ):
-            if item.key.offset == self.inum:
-                yield root
-                break
 
-            inode_ref = c_btrfs.btrfs_inode_ref(data)
-            name = inode_ref.name.decode(errors="surrogateescape")
-
-            path = [name]
-            if parent_path := self.subvolume.resolve_path(item.key.offset):
+        def _join(parent: int, name: bytes) -> str:
+            path = [name.decode(errors="surrogateescape")]
+            if parent_path := self.subvolume.resolve_path(parent):
                 path.append(parent_path)
 
             if root:
                 path.append(root)
 
-            yield "/".join(path[::-1])
+            return "/".join(path[::-1])
+
+        # An INODE_REF item holds every name of this inode in one parent directory
+        for item, data in self.subvolume.tree.cursor().iter(
+            self.inum, c_btrfs.BTRFS_INODE_REF_KEY, 0, ignore_offset=True
+        ):
+            if item.key.offset == self.inum:
+                yield root
+                return
+
+            buf = io.BytesIO(data)
+            while buf.tell() < len(data):
+                inode_ref = c_btrfs.btrfs_inode_ref(buf)
+                yield _join(item.key.offset, inode_ref.name)
+
+        # Names that did not fit in the INODE_REF item of their directory are stored in INODE_EXTREF items,
+        # keyed by a hash of the parent and the name
+        for _, data in self.subvolume.tree.cursor().iter(
+            self.inum, c_btrfs.BTRFS_INODE_EXTREF_KEY, 0, ignore_offset=True
+        ):
+            buf = io.BytesIO(data)
+            while buf.tell() < len(data):
+                inode_extref = c_btrfs.btrfs_inode_extref(buf)
+                yield _join(inode_extref.parent_objectid, inode_extref.name)
 
     def listdir(self) -> dict[str, INode]:
         """Return a directory listing."""
