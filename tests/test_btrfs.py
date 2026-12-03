@@ -278,3 +278,30 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+def test_btrfs_non_utf8_names(btrfs_lookup: BinaryIO) -> None:
+    fs = Btrfs(btrfs_lookup)
+
+    # Names that are not valid UTF-8 are listed with surrogate escapes, and can be looked up by that name
+    names = fs.get("names").listdir()
+    assert sorted(names) == [
+        ".",
+        "..",
+        "a.txt",
+        "dir_\udce9",
+        "latin1_\udce9\udce8\udcff.txt",
+        "link_to_latin1",
+        "z.txt",
+    ]
+    for name, entry in names.items():
+        if name not in (".", ".."):
+            assert fs.get(f"names/{name}").inum == entry.inum
+
+    assert fs.get("names/latin1_\udce9\udce8\udcff.txt").open().read() == b"latin-1 name\n"
+    assert fs.get("names/dir_\udce9/child.txt").open().read() == b"child of a latin-1 directory\n"
+
+    # A symlink whose target is not valid UTF-8
+    entry = names["link_to_latin1"]
+    assert entry.link == "latin1_\udce9\udce8\udcff.txt"
+    assert entry.link_inode.open().read() == b"latin-1 name\n"

@@ -243,7 +243,8 @@ class Subvolume:
         node = node or self.root
         subvolume = self
 
-        parts = path.encode().split(b"/")
+        # Names that are not valid UTF-8 are decoded with surrogateescape by iterdir, encode them back the same way
+        parts = path.encode(errors="surrogateescape").split(b"/")
 
         for part in parts:
             if not part:
