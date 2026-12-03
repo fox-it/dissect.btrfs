@@ -681,7 +681,7 @@ struct btrfs_inode_extref {
 };
 
 struct btrfs_timespec {
-    uint64      sec;
+    int64       sec;
     uint32      nsec;
 };
 
