@@ -116,3 +116,13 @@ def btrfs_profile_raid6() -> Iterator[list[BinaryIO]]:
 @pytest.fixture
 def btrfs_profile_raid10() -> Iterator[list[BinaryIO]]:
     yield from open_files_gz(["_data/btrfs-raid10-1.bin.gz", "_data/btrfs-raid10-2.bin.gz"])
+
+
+@pytest.fixture
+def btrfs_lookup() -> Iterator[BinaryIO]:
+    # Made with mkfs.btrfs --rootdir <dir> --shrink -u default:@ -u rw:@/sv1 -u rw:@home (btrfs-progs 6.19.1).
+    # @ is the default subvolume. It holds names with the same name hash in coll/, relative symlinks and
+    # lib -> usr/lib, names that are not valid UTF-8 in names/, hard links in hl/ (hl/many/base has 401 names,
+    # most of them in INODE_EXTREF items), files with timestamps before 1970 in times/, and the nested subvolume
+    # sv1 with symlinks out of it. @home is a subvolume next to @ with an absolute symlink.
+    yield from open_file_gz("_data/btrfs-lookup.bin.gz")

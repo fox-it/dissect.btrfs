@@ -278,3 +278,31 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+def test_btrfs_lookup_parent(btrfs_lookup: BinaryIO) -> None:
+    fs = Btrfs(btrfs_lookup)
+
+    assert fs.get("links/sub/..").inum == fs.get("links").inum
+    assert fs.get("links/sub/../target_dir/file.txt").open().read() == b"file in target_dir\n"
+
+    # Relative symlinks in the middle of a path: lib -> usr/lib, reldir -> target_dir, updir -> ../links/target_dir
+    assert fs.get("lib/libc.txt").open().read() == b"usr-merged\n"
+    assert fs.get("links/reldir/file.txt").open().read() == b"file in target_dir\n"
+    assert fs.get("links/updir/file.txt").open().read() == b"file in target_dir\n"
+    assert fs.get("links/relfile").link_inode.open().read() == b"file in target_dir\n"
+
+    # sv1 is a subvolume inside the default subvolume
+    assert fs.get("sv1/..").inum == fs.get("").inum
+    assert fs.get("sv1/../outside.txt").open().read() == b"outside\n"
+    assert fs.get("sv1/up_out").link_inode.open().read() == b"outside\n"
+
+
+def test_btrfs_subvolume_relative_link(btrfs_subvolume: BinaryIO) -> None:
+    fs = Btrfs(btrfs_subvolume)
+
+    entry = fs.get("subvol/cross-volume-link.txt")
+    assert entry.link_inode.link == "path/to/a/file.txt"
+    assert entry.link_inode.link_inode.open().read() == b"file in dir\n"
+
+    assert fs.get("subvol/../small.txt").open().read() == b"small file content goes here\n"
