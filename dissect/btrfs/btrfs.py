@@ -241,7 +241,6 @@ class Subvolume:
             return self.inode(path)
 
         node = node or self.root
-        subvolume = self
 
         parts = path.encode().split(b"/")
 
@@ -264,19 +263,21 @@ class Subvolume:
             # We still need to invert the XOR of the result though
             # https://stackoverflow.com/a/40433980
             part_hash = (crc32c.update(1, part) ^ 0xFFFFFFFF) & 0xFFFFFFFF
+            # Look up in the subvolume the current node belongs to, which changes when the path enters
+            # a subvolume or leaves one through ".."
             try:
-                _, data = subvolume.tree.find(node.inum, c_btrfs.BTRFS_DIR_ITEM_KEY, part_hash)
+                _, data = node.subvolume.tree.find(node.inum, c_btrfs.BTRFS_DIR_ITEM_KEY, part_hash)
             except KeyError:
                 raise FileNotFoundError(f"File not found: {path}")
 
             dir_item = c_btrfs.btrfs_dir_item(data)
             dir_item_type = dir_item.location.type
 
+            # The directory the entry was found in becomes its parent, as in INode.iterdir
             if dir_item_type == c_btrfs.BTRFS_ROOT_ITEM_KEY:
-                subvolume = self.btrfs.open_subvolume(dir_item.location.objectid, subvolume)
-                node = subvolume.root
+                node = self.btrfs.open_subvolume(dir_item.location.objectid, node).root
             elif dir_item_type == c_btrfs.BTRFS_INODE_ITEM_KEY:
-                node = subvolume.inode(dir_item.location.objectid, dir_item.type, subvolume)
+                node = node.subvolume.inode(dir_item.location.objectid, dir_item.type, node)
             else:
                 raise NotImplementedError(f"Unknown dir_item type: {dir_item}")
 
