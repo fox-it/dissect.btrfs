@@ -64,7 +64,7 @@ class Btrfs:
         self.node_size = self.sb.nodesize
         self.stripe_size = self.sb.stripesize
 
-        self.label = self.sb.label.split(b"\x00")[0].decode()
+        self.label = self.sb.label.split(b"\x00")[0].decode(errors="surrogateescape")
         self.uuid = UUID(bytes=self.sb.fsid)
         self.metadata_uuid = UUID(bytes=self.sb.metadata_uuid)
 
