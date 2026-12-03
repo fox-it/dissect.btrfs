@@ -233,6 +233,10 @@ class ExtentStream(AlignedStream):
 
         self.sector_size = sector_size
 
+        # The last decompressed extent as (extent index, data), so that reads smaller than an extent
+        # do not decompress the whole extent again for every read
+        self._decoded: tuple[int, bytes] | None = None
+
         super().__init__(size, sector_size)
 
     def _read(self, offset: int, length: int) -> bytes:
@@ -273,13 +277,17 @@ class ExtentStream(AlignedStream):
                     self._fh.seek(extent.disk_offset + extent_pos)
                     buf = self._fh.read(read_count)
                 else:
-                    self._fh.seek(extent.disk_offset)
-                    buf = decode_extent(
-                        self._fh.read(extent.disk_length),
-                        extent.compression,
-                        extent.encryption,
-                        self.sector_size,
-                    )
+                    if self._decoded is not None and self._decoded[0] == extent_idx:
+                        buf = self._decoded[1]
+                    else:
+                        self._fh.seek(extent.disk_offset)
+                        buf = decode_extent(
+                            self._fh.read(extent.disk_length),
+                            extent.compression,
+                            extent.encryption,
+                            self.sector_size,
+                        )
+                        self._decoded = (extent_idx, buf)
 
                     if extent_pos or read_count != len(buf):
                         buf = buf[extent_pos : extent_pos + read_count]
