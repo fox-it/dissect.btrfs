@@ -8,8 +8,9 @@ import pytest
 from dissect.util.stream import BufferedStream
 
 from dissect.btrfs.btrfs import Btrfs
-from dissect.btrfs.c_btrfs import c_btrfs
+from dissect.btrfs.c_btrfs import BTRFS_BLOCK_GROUP, c_btrfs
 from dissect.btrfs.exceptions import Error
+from dissect.btrfs.stream import Chunk, _get_stripe_read_info
 
 
 def assert_test_data(fs: Btrfs) -> None:
@@ -278,3 +279,38 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+def assert_raid10_data(fs: Btrfs) -> None:
+    data = fs.get("data.bin").open().read()
+    assert len(data) == 1024 * 1024
+    for offset in range(0, len(data), 4096):
+        assert data[offset : offset + 19] == f"<data.bin:{offset:08x}>".encode()
+
+    assert fs.get("small.txt").open().read() == b"small file in a metadata leaf\n"
+
+
+def test_btrfs_raid10_4(btrfs_profile_raid10_4: list[BinaryIO]) -> None:
+    fs = Btrfs(btrfs_profile_raid10_4)
+    assert sorted(fs.get("/").listdir().keys()) == [".", "..", "data.bin", "small.txt"]
+    assert_raid10_data(fs)
+
+
+@pytest.mark.parametrize("missing", [0, 1, 2, 3])
+def test_btrfs_raid10_4_partial(btrfs_profile_raid10_4: list[BinaryIO], missing: int) -> None:
+    fhs = [fh for i, fh in enumerate(btrfs_profile_raid10_4) if i != missing]
+    assert_raid10_data(Btrfs(fhs))
+
+
+@pytest.mark.parametrize("num_stripes", [2, 4, 6, 8])
+def test_btrfs_raid10_stripe_index(num_stripes: int) -> None:
+    chunk = Chunk(0, 0x1000000, 0x10000, BTRFS_BLOCK_GROUP.RAID10, num_stripes, 2, num_stripes // 2, [])
+    factor = num_stripes // 2
+
+    for logical_stripe in range(3 * factor):
+        stripe_num, stripe_idx, stripe_offset, stripe_remaining = _get_stripe_read_info(
+            chunk, logical_stripe * 0x10000 + 0x100
+        )
+        assert stripe_idx == (logical_stripe % factor) * 2
+        assert stripe_num == logical_stripe // factor
+        assert (stripe_offset, stripe_remaining) == (0x100, 0x10000 - 0x100)
