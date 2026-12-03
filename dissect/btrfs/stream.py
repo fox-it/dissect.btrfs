@@ -183,8 +183,11 @@ def _get_stripe_read_info(chunk: Chunk, offset: int) -> tuple[int, int, int, int
         # We don't care from which duplicate we read
         stripe_idx = 0
     elif chunk.type & BTRFS_BLOCK_GROUP.RAID10:
+        # Each group of sub_stripes consecutive stripes holds copies of the same data,
+        # so the first copy of logical stripe n is at index (n % factor) * sub_stripes
         factor = chunk.num_stripes // chunk.sub_stripes
         stripe_num, stripe_idx = divmod(stripe_num, factor)
+        stripe_idx *= chunk.sub_stripes
     elif chunk.type & BTRFS_BLOCK_GROUP_RAID56_MASK:
         stripe_num, stripe_idx = divmod(stripe_num, chunk.data_stripes)
         stripe_idx = (stripe_num + stripe_idx) % chunk.num_stripes

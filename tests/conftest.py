@@ -116,3 +116,11 @@ def btrfs_profile_raid6() -> Iterator[list[BinaryIO]]:
 @pytest.fixture
 def btrfs_profile_raid10() -> Iterator[list[BinaryIO]]:
     yield from open_files_gz(["_data/btrfs-raid10-1.bin.gz", "_data/btrfs-raid10-2.bin.gz"])
+
+
+@pytest.fixture
+def btrfs_profile_raid10_4() -> Iterator[list[BinaryIO]]:
+    # 4 devices, data and metadata RAID10, 64 KiB stripes. Made with mkfs.btrfs -m raid10 -d raid10 --rootdir
+    # on four 128 MiB image files (btrfs-progs 6.19.1 with its single-device check for --rootdir removed).
+    # data.bin is 1 MiB where each 4 KiB block starts with "<data.bin:%08x>" (its offset), small.txt is inline.
+    yield from open_files_gz([f"_data/btrfs-raid10-4-{i}.bin.gz" for i in range(1, 5)])
