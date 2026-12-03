@@ -278,3 +278,11 @@ def test_btrfs_sparse(btrfs_sparse: BinaryIO) -> None:
     assert entry.open().read() == (b"\x01" * (4096 + 123)) + (b"\x02") + (b"\x01" * ((4096 * 19) - 124)) + (
         (b"\x00" * 4096) * 40
     )
+
+
+def test_btrfs_label_non_utf8(btrfs_label: BinaryIO) -> None:
+    fs = Btrfs(btrfs_label)
+
+    assert fs.label == "caf\udce9"
+    assert fs.label.encode(errors="surrogateescape") == b"caf\xe9"
+    assert fs.get("file.txt").open().read() == b"file on a filesystem with a latin-1 label\n"

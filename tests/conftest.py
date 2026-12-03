@@ -116,3 +116,9 @@ def btrfs_profile_raid6() -> Iterator[list[BinaryIO]]:
 @pytest.fixture
 def btrfs_profile_raid10() -> Iterator[list[BinaryIO]]:
     yield from open_files_gz(["_data/btrfs-raid10-1.bin.gz", "_data/btrfs-raid10-2.bin.gz"])
+
+
+@pytest.fixture
+def btrfs_label() -> Iterator[BinaryIO]:
+    # Made with mkfs.btrfs --rootdir <dir> --shrink -L "$(printf 'caf\xe9')": a label that is not valid UTF-8
+    yield from open_file_gz("_data/btrfs-label.bin.gz")
